@@ -93,6 +93,55 @@ On `RuntimeException`, Spring's `KafkaTransactionManager` calls `abortTransactio
 
 ---
 
+## Kafka Internal Topics for Transactions
+
+Kafka uses two internal topics behind the scenes when transactions are in play. You can see them in Kafka UI under **Topics** — they are prefixed with `__`.
+
+### `__transaction_state`
+
+This is the **Transaction Coordinator's journal**. Every state change of a transaction is durably written here:
+
+| Event | What gets written |
+|---|---|
+| `initTransactions()` | Producer registered with its `transactional.id`, PID, and epoch |
+| `beginTransaction()` | Transaction opened |
+| Messages sent | Which topic-partitions are enrolled in the transaction |
+| `commitTransaction()` | `COMMIT` marker written |
+| `abortTransaction()` | `ABORT` marker written |
+
+It has **50 partitions by default**. The specific partition that owns your producer is determined by:
+
+```
+partition = hash(transactional.id) % 50
+```
+
+The broker leading that partition **is** your Transaction Coordinator.
+
+> In Kafka UI you can browse `__transaction_state` but its content is binary/internal — not human-readable directly.
+
+### `__consumer_offsets`
+
+Stores committed consumer group offsets. Not strictly transaction-specific, but relevant here because `read_committed` consumers only advance their offset past messages once the transaction they belong to is **committed or aborted** — they wait on the `__transaction_state` to confirm the outcome before surfacing the next offset.
+
+### Visualised together
+
+```
+Producer                Broker
+────────                ──────────────────────────────────────────
+send("Hello")    ──▶   write to newTopic222 partition
+                        write enrollment to __transaction_state
+
+RuntimeException ──▶   abortTransaction()
+                        write ABORT to __transaction_state
+                        write ABORT marker to newTopic222
+
+Consumer (read_committed)
+  reads __transaction_state → sees ABORT → skips offsets 0,1,2
+  resumes at offset 3
+```
+
+---
+
 ## Offset Behaviour After Rollback
 
 Kafka offsets are **always sequential and never reused**, even for aborted messages:
