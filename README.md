@@ -166,6 +166,42 @@ The app connects to `localhost:9092`, sends three messages inside a transaction,
 
 ---
 
+## Transaction Timeout — Watch Out
+
+This is one of the most dangerous misconfiguration traps in Kafka transactions.
+
+### `transaction.timeout.ms` (producer-side)
+
+Set via `ProducerConfig.TRANSACTION_TIMEOUT_CONFIG`. **Default: 60,000 ms (1 minute).**
+
+This is the maximum time the Transaction Coordinator will wait for the producer to commit or abort before it **automatically aborts the transaction on your behalf**. If your business logic inside a `@Transactional` method takes longer than this, Kafka silently aborts mid-flight — even if your producer is still alive and sending messages.
+
+**Why this demo is affected:** `sendStuff()` sleeps for 2× 60 seconds (~2 minutes total). With the default timeout, the broker aborts the transaction after the first 60 seconds — before `"Hello2"` is even sent.
+
+### `transaction.max.timeout.ms` (broker-side)
+
+**Default: 900,000 ms (15 minutes).** The broker hard cap. Any producer requesting a `transaction.timeout.ms` above this value will be **rejected at `initTransactions()` time** with an error.
+
+The absolute maximum value the broker will ever accept is `Integer.MAX_VALUE` ms (~24.8 days) — but setting it that high is extremely dangerous as stuck transactions would hold open offsets and block `read_committed` consumers for days.
+
+### Safe configuration guidelines
+
+| Scenario | Recommended timeout |
+|---|---|
+| Fast producers (normal case) | 60,000 ms (default) |
+| Slow business logic / batch processing | Set explicitly, e.g. 300,000 ms |
+| This demo (2× 60s sleeps) | At least 150,000 ms |
+| Never do this | Blindly setting `Integer.MAX_VALUE` |
+
+```java
+// In KafkaSetupConfiguration.java — set this if your transaction takes > 1 minute
+ProducerConfig.TRANSACTION_TIMEOUT_CONFIG, 300_000 // 5 minutes
+```
+
+> **Rule of thumb:** set `transaction.timeout.ms` to slightly longer than your worst-case transaction duration, and keep `transaction.max.timeout.ms` on the broker as tight as your use case allows.
+
+---
+
 ## Key Configuration
 
 ### `KafkaSetupConfiguration.java`

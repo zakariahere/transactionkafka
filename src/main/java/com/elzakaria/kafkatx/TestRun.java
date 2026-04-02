@@ -21,12 +21,12 @@ public class TestRun {
 
     @Component
     public class MyService{
+
         private KafkaTemplate<String, String> kafkaTemplate;
 
-        public MyService(final KafkaTemplate<String, String> kafkaTemplate) {
+        public MyService(KafkaTemplate<String, String> kafkaTemplate) {
             this.kafkaTemplate = kafkaTemplate;
         }
-
 
         ///
         /// showcase transaction management
@@ -42,7 +42,7 @@ public class TestRun {
             Thread.sleep(60000);
             kafkaTemplate.send("newTopic222", "Hello3");
             /*
-            Kafka always assigns sequential offsets to all messages including aborted ones — the offsets are never reused or compacted away.
+             Kafka always assigns sequential offsets to all messages including aborted ones — the offsets are never reused or compacted away.
              So with a rolled-back transaction you'll see gaps when consuming with read_committed:
              */
             throw new RuntimeException("Demo simulation Kafka error Transactionnal style");
